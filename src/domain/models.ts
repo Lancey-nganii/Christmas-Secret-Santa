@@ -49,12 +49,15 @@ export interface NormalizedNewMemberInput {
   readonly password: string;
 }
 
+export const MAX_PICKS_PER_RECIPIENT = 3;
+
 export interface RelativeSummary {
   readonly memberId: string;
   readonly displayName: string;
   readonly giftCount: number;
   readonly hasWishlist: boolean;
   readonly pickedByViewer: boolean;
+  readonly viewerPickCount: number;
 }
 
 export interface FamilyOverview {
@@ -81,6 +84,8 @@ export interface WishlistView {
   readonly displayName: string;
   readonly isOwnWishlist: boolean;
   readonly viewerPickedGiftId: string | null;
+  readonly viewerPickCount: number;
+  readonly maxPicksPerRecipient: number;
   readonly gifts: readonly GiftItem[];
 }
 
@@ -115,6 +120,7 @@ export type PickGiftResult =
       readonly recipientMemberId: string;
       readonly existingPickId: string | null;
       readonly existingGiftId: string | null;
+      readonly maxPicksPerRecipient?: number;
     };
 
 export type UndoPickResult =

@@ -20,19 +20,19 @@ Let each family member publish and maintain one personal Christmas wishlist, bro
 
 ## Positioning
 
-Invite-only single-family Christmas wishlist coordinator with database-enforced pick limits, row-locked editing protection, and private giver identity across both web and future Android clients.
+Invite-only single-family Christmas wishlist coordinator with database-enforced pick limits, hidden-pick shadow editing, and private giver identity across both web and future Android clients.
 
 ## Operating Context
 
-Family members sign in once with their family username and password (`SignInScreen`) and remain signed in persistently on their device/browser (`localStorage` + auto-refreshing tokens), switch between **Family**, **Gifts Picked**, and **My Wishlist** tabs, add or update unpicked gifts (name, optional note, optional store link), tap **I'll buy this** or **Undo** on relatives' lists, and review all gifts they've claimed across relatives inside **Gifts Picked**. The designated family organizer (`is_organizer`) also has a **Manage family** view (`/family/manage`) to add new relatives and reset passwords directly in the app. Clients receive instant WebSocket updates via private Supabase Realtime database broadcasts (`realtime.send`), with foreground resume and 15-second background polling as resilient fallbacks.
+Family members sign in once with their family username and password (`SignInScreen`) and remain signed in persistently on their device/browser (`localStorage` + auto-refreshing tokens), switch between **Family**, **Gifts Picked**, and **My Wishlist** tabs, add, edit, or remove gift ideas anytime on their own list, tap **I'll buy this** (up to 3 gifts per relative) or **Undo** on relatives' lists, and review all gifts they've claimed across relatives inside **Gifts Picked**. The designated family organizer (`is_organizer`) also has a **Manage family** view (`/family/manage`) to add new relatives and reset passwords directly in the app. Clients receive instant WebSocket updates via private Supabase Realtime database broadcasts (`realtime.send`), with foreground resume and 15-second background polling as resilient fallbacks.
 
 ## Capabilities and Constraints
 
 - First release serves one family; public sign-up is disabled and the family organizer provisions accounts (`family_members` records linked to internal synthetic auth emails `<username>@macorol.wishlist`) without email verification codes.
 - One wishlist per member; members cannot pick gifts from their own list.
-- Each gift allows at most one active pick; each giver allows at most one active pick per recipient.
-- Picked gifts keep their original creation-time display order and remain locked against edits or removal while a pick exists.
-- Viewers other than the giver (including the wishlist owner) see **Already picked** with a red strike-through and no giver identity; only the giver sees **You picked this**, **Undo**, their personal **Gifts Picked** shopping summary (`get_my_picks`), and holds the specific `pick_id`.
+- Each gift allows at most one active pick; each giver can pick up to 3 gifts per relative.
+- **Hidden-pick "bluff" behavior for owners:** Wishlist owners never see whether any of their gifts are picked and can edit or remove items anytime on **My Wishlist**. If a gift is already picked, owner edits or removals apply strictly to owner-only shadow columns so all relatives and the giver's **Gifts Picked** view keep seeing the original gift and pick intact. If the giver later taps **Undo**, the owner's latest shadow edit promotes to canonical or a shadow removal deletes the gift.
+- On relatives' wishlists, viewers other than the giver see **Already picked** with a red strike-through and no giver identity; only the giver sees **You picked this**, **Undo**, their personal **Gifts Picked** shopping summary (`get_my_picks`), and holds the specific `pick_id`.
 - Store links are optional and accept only `http://` or `https://` URLs.
 - Base tables remain private behind PostgreSQL database functions (`get_family`, `get_wishlist`, `get_my_picks`, `add_gift`, `update_gift`, `remove_gift`, `pick_gift`, `undo_pick`), a private per-family Realtime Broadcast channel (`realtime.messages` RLS), and an organizer-guarded Edge Function (`manage-member`); no Firebase push notifications in v1.
 

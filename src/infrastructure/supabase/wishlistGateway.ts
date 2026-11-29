@@ -1,12 +1,13 @@
-import type {
-  FamilyOverview,
-  GiftItem,
-  GiftStatus,
-  NormalizedGiftInput,
-  PickGiftResult,
-  PickedGiftSummary,
-  UndoPickResult,
-  WishlistView,
+import {
+  MAX_PICKS_PER_RECIPIENT,
+  type FamilyOverview,
+  type GiftItem,
+  type GiftStatus,
+  type NormalizedGiftInput,
+  type PickGiftResult,
+  type PickedGiftSummary,
+  type UndoPickResult,
+  type WishlistView,
 } from '../../domain/models';
 import type { WishlistGateway } from '../../domain/ports';
 import { getSupabaseClient } from './client';
@@ -18,6 +19,7 @@ interface RawRelativeRow {
   gift_count: number;
   has_wishlist: boolean;
   picked_by_viewer: boolean;
+  viewer_pick_count?: number;
 }
 
 interface RawFamilyPayload {
@@ -51,6 +53,8 @@ interface RawWishlistPayload {
   display_name: string;
   is_own_wishlist: boolean;
   viewer_picked_gift_id: string | null;
+  viewer_pick_count?: number;
+  max_picks_per_recipient?: number;
   gifts: RawGiftRow[];
 }
 
@@ -100,13 +104,17 @@ export class SupabaseWishlistGateway implements WishlistGateway {
         giftCount: payload.viewer.gift_count,
         pickCount: payload.viewer.pick_count ?? 0,
       },
-      relatives: payload.relatives.map((r) => ({
-        memberId: r.member_id,
-        displayName: r.display_name,
-        giftCount: r.gift_count,
-        hasWishlist: r.has_wishlist,
-        pickedByViewer: r.picked_by_viewer,
-      })),
+      relatives: payload.relatives.map((r) => {
+        const viewerPickCount = r.viewer_pick_count ?? (r.picked_by_viewer ? 1 : 0);
+        return {
+          memberId: r.member_id,
+          displayName: r.display_name,
+          giftCount: r.gift_count,
+          hasWishlist: r.has_wishlist,
+          pickedByViewer: r.picked_by_viewer || viewerPickCount > 0,
+          viewerPickCount,
+        };
+      }),
     };
   }
 
@@ -123,6 +131,10 @@ export class SupabaseWishlistGateway implements WishlistGateway {
       displayName: payload.display_name,
       isOwnWishlist: payload.is_own_wishlist,
       viewerPickedGiftId: payload.viewer_picked_gift_id,
+      viewerPickCount:
+        payload.viewer_pick_count ?? (payload.viewer_picked_gift_id ? 1 : 0),
+      maxPicksPerRecipient:
+        payload.max_picks_per_recipient ?? MAX_PICKS_PER_RECIPIENT,
       gifts: payload.gifts.map(mapGiftRow),
     };
   }
@@ -195,6 +207,7 @@ export class SupabaseWishlistGateway implements WishlistGateway {
       recipient_member_id: string;
       existing_pick_id?: string;
       existing_gift_id?: string;
+      max_picks_per_recipient?: number;
     };
 
     if (payload.outcome === 'picked') {
@@ -214,6 +227,8 @@ export class SupabaseWishlistGateway implements WishlistGateway {
         recipientMemberId: payload.recipient_member_id,
         existingPickId: payload.existing_pick_id ?? null,
         existingGiftId: payload.existing_gift_id ?? null,
+        maxPicksPerRecipient:
+          payload.max_picks_per_recipient ?? MAX_PICKS_PER_RECIPIENT,
       };
     }
 

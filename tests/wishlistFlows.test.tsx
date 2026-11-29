@@ -6,6 +6,8 @@ import { AppError } from '../src/domain/errors';
 import {
   createPreviewServices,
   emitPreviewRealtimeEvent,
+  getPreviewCanonicalGifts,
+  undoPreviewPickAsOtherMember,
 } from '../src/infrastructure/devPreview/previewServices';
 
 describe('Family Christmas Wishlist UI flows', () => {
@@ -74,7 +76,7 @@ describe('Family Christmas Wishlist UI flows', () => {
     expect(await screen.findByText('Tito Ben')).toBeInTheDocument();
   });
 
-  it('shows Family list with Wishlist coming soon, and enforces one-pick-per-recipient + Undo', async () => {
+  it('shows Family list with Wishlist coming soon, and enforces up-to-3 picks per relative + Undo', async () => {
     const user = userEvent.setup();
     const services = createPreviewServices('family');
     render(<App services={services} />);
@@ -82,41 +84,103 @@ describe('Family Christmas Wishlist UI flows', () => {
     expect(await screen.findByText('Cousin Sofia')).toBeInTheDocument();
     expect(screen.getByText('Wishlist coming soon')).toBeInTheDocument();
 
-    // Open Mom's wishlist (Mom has 1 already_picked by Marco + 2 available)
+    // Open Mom's wishlist (Mom has 1 already_picked by Marco + 4 available)
     await user.click(screen.getByRole('button', { name: /mom/i }));
 
     expect(await screen.findByRole('heading', { name: /mom’s wishlist/i })).toBeInTheDocument();
+    expect(screen.getByText(/you can pick up to 3 gifts for mom/i)).toBeInTheDocument();
     expect(screen.getByText('Already picked')).toBeInTheDocument();
 
-    const pickButtons = screen.getAllByRole('button', { name: /i’ll buy this/i });
-    expect(pickButtons).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /i’ll buy this/i })).toHaveLength(4);
 
-    await user.click(pickButtons[0]!);
-
+    // Pick 1 of 3
+    await user.click(screen.getAllByRole('button', { name: /i’ll buy this/i })[0]!);
     expect(
-      await screen.findByText(/you already picked a gift for mom/i)
+      await screen.findByText(/you’ve picked 1 of 3 gifts for mom\. you can pick 2 more gifts\./i)
     ).toBeInTheDocument();
-    expect(screen.getByText('You picked this')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /i’ll buy this/i })).toHaveLength(3);
+
+    // Pick 2 of 3
+    await user.click(screen.getAllByRole('button', { name: /i’ll buy this/i })[0]!);
+    expect(
+      await screen.findByText(/you’ve picked 2 of 3 gifts for mom\. you can pick 1 more gift\./i)
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /i’ll buy this/i })).toHaveLength(2);
+
+    // Pick 3 of 3 -> blocks 4th pick
+    await user.click(screen.getAllByRole('button', { name: /i’ll buy this/i })[0]!);
+    expect(
+      await screen.findByText(/you already picked 3 gifts for mom/i)
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('You picked this')).toHaveLength(3);
     expect(screen.queryByRole('button', { name: /i’ll buy this/i })).not.toBeInTheDocument();
 
-    // Undo restores picking actions
-    await user.click(screen.getByRole('button', { name: /^undo$/i }));
+    // Family list badge reflects 3 picks; Gifts Picked includes all 3 Mom gifts + Dad's gift
+    await user.click(screen.getByRole('button', { name: /back to family/i }));
+    expect(await screen.findByText('You picked 3 gifts')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /gifts picked/i }));
+    expect(await screen.findByText('Ceramic herb planter trio')).toBeInTheDocument();
+    expect(screen.getByText('Handcrafted wooden recipe box')).toBeInTheDocument();
+    expect(screen.getByText('Brass indoor watering can')).toBeInTheDocument();
+    expect(screen.getByText('Stainless travel thermos')).toBeInTheDocument();
+
+    // Return to Mom's list and Undo 1 pick -> restores picking on remaining available gift + undone item
+    await user.click(screen.getByRole('button', { name: /^family$/i }));
+    await user.click(await screen.findByRole('button', { name: /mom/i }));
+    await user.click((await screen.findAllByRole('button', { name: /^undo$/i }))[0]!);
+
     await waitFor(() => {
+      expect(screen.getAllByText('You picked this')).toHaveLength(2);
       expect(screen.getAllByRole('button', { name: /i’ll buy this/i })).toHaveLength(2);
     });
   });
 
-  it('shows locked picked items and lets owner add, edit, and remove unpicked gifts on My Wishlist', async () => {
+  it('hides pick status on My Wishlist (bluff edit) while keeping canonical family item until Undo', async () => {
     const user = userEvent.setup();
     const services = createPreviewServices('my-wishlist');
     render(<App services={services} />);
 
     expect(await screen.findByRole('heading', { name: /my wishlist/i })).toBeInTheDocument();
-    // Ana's first gift is picked by Mom, so it displays Already picked and has no Edit/Remove
-    expect(await screen.findByText('Already picked')).toBeInTheDocument();
-    expect(screen.getByText(/locked while a family member has this gift picked/i)).toBeInTheDocument();
+    expect(await screen.findByText('Merino wool crewneck sweater')).toBeInTheDocument();
 
-    // Add a new gift
+    // Ana's first gift is picked by Mom, yet owner view must never show Already picked or locks
+    expect(screen.queryByText('Already picked')).not.toBeInTheDocument();
+    expect(screen.queryByText(/locked/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /^remove$/i })).toHaveLength(3);
+
+    // Bluff-edit the already-picked first gift ("Merino wool crewneck sweater")
+    await user.click(screen.getAllByRole('button', { name: /^edit$/i })[0]!);
+    const editInput = await screen.findByLabelText(/gift name/i);
+    await user.clear(editInput);
+    await user.type(editInput, 'Cashmere crewneck sweater');
+    await user.click(screen.getByRole('button', { name: /save gift/i }));
+
+    expect(await screen.findByText('Cashmere crewneck sweater')).toBeInTheDocument();
+    expect(screen.queryByText('Merino wool crewneck sweater')).not.toBeInTheDocument();
+
+    // Canonical record for relatives still shows original item and pick intact
+    const beforeUndo = getPreviewCanonicalGifts(services.wishlist, 'member-ana');
+    expect(beforeUndo[0]).toMatchObject({
+      id: 'gift-ana-1',
+      name: 'Merino wool crewneck sweater',
+      isPicked: true,
+      ownerShadowEdited: true,
+      ownerShadowRemoved: false,
+    });
+
+    // If the giver later undoes that pick, owner's latest shadow edit promotes to canonical
+    await undoPreviewPickAsOtherMember(services.wishlist, 'pick-ana-ana-1');
+    const afterUndo = getPreviewCanonicalGifts(services.wishlist, 'member-ana');
+    expect(afterUndo[0]).toMatchObject({
+      id: 'gift-ana-1',
+      name: 'Cashmere crewneck sweater',
+      isPicked: false,
+      ownerShadowEdited: false,
+    });
+
+    // Owner can also add, edit, and remove unpicked gifts normally
     await user.click(screen.getByRole('button', { name: /add a gift/i }));
     await user.type(await screen.findByLabelText(/gift name/i), 'Warm Alpaca Socks');
     await user.type(screen.getByLabelText(/^note/i), 'Size Medium');
@@ -125,7 +189,6 @@ describe('Family Christmas Wishlist UI flows', () => {
 
     expect(await screen.findByText('Warm Alpaca Socks')).toBeInTheDocument();
 
-    // Edit the newly added unpicked gift
     const editButtons = screen.getAllByRole('button', { name: /^edit$/i });
     await user.click(editButtons[editButtons.length - 1]!);
     const giftNameInput = await screen.findByLabelText(/gift name/i);
@@ -135,7 +198,6 @@ describe('Family Christmas Wishlist UI flows', () => {
 
     expect(await screen.findByText('Merino Hiking Socks')).toBeInTheDocument();
 
-    // Remove an unpicked gift via inline two-step confirmation
     const removeButtons = screen.getAllByRole('button', { name: /^remove$/i });
     await user.click(removeButtons[removeButtons.length - 1]!);
     await user.click(screen.getByRole('button', { name: /confirm remove/i }));
@@ -143,6 +205,40 @@ describe('Family Christmas Wishlist UI flows', () => {
     await waitFor(() => {
       expect(screen.queryByText('Merino Hiking Socks')).not.toBeInTheDocument();
     });
+  });
+
+  it('keeps a bluff-removed picked gift visible to relatives until the giver Undoes', async () => {
+    const user = userEvent.setup();
+    const services = createPreviewServices('my-wishlist');
+    render(<App services={services} />);
+
+    expect(await screen.findByText('Merino wool crewneck sweater')).toBeInTheDocument();
+
+    // Ana removes the picked gift; her view drops it right away
+    await user.click(screen.getAllByRole('button', { name: /^remove$/i })[0]!);
+    await user.click(screen.getByRole('button', { name: /confirm remove/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Merino wool crewneck sweater')).not.toBeInTheDocument();
+    });
+
+    // Family canonical list preserves the picked gift with ownerShadowRemoved flag
+    const canonicalBeforeUndo = getPreviewCanonicalGifts(services.wishlist, 'member-ana');
+    expect(canonicalBeforeUndo.find((g) => g.id === 'gift-ana-1')).toMatchObject({
+      name: 'Merino wool crewneck sweater',
+      isPicked: true,
+      ownerShadowRemoved: true,
+    });
+
+    // Ana's own giftCount reflects what she sees (2 items)
+    const familyOverview = await services.wishlist.getFamily();
+    expect(familyOverview.viewer.giftCount).toBe(2);
+
+    // Giver undoing later finishes deleting the bluff-removed item
+    await undoPreviewPickAsOtherMember(services.wishlist, 'pick-ana-ana-1');
+    const canonicalAfterUndo = getPreviewCanonicalGifts(services.wishlist, 'member-ana');
+    expect(canonicalAfterUndo.some((g) => g.id === 'gift-ana-1')).toBe(false);
+    expect(canonicalAfterUndo).toHaveLength(2);
   });
 
   it('shows conflict feedback and refreshes when another relative picks a gift first', async () => {

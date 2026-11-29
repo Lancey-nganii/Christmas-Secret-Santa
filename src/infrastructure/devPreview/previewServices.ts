@@ -1,16 +1,17 @@
 import { AppError } from '../../domain/errors';
-import type {
-  FamilyMemberAccount,
-  FamilyOverview,
-  FamilySyncEvent,
-  GiftItem,
-  GiftStatus,
-  NormalizedGiftInput,
-  NormalizedNewMemberInput,
-  PickGiftResult,
-  PickedGiftSummary,
-  UndoPickResult,
-  WishlistView,
+import {
+  MAX_PICKS_PER_RECIPIENT,
+  type FamilyMemberAccount,
+  type FamilyOverview,
+  type FamilySyncEvent,
+  type GiftItem,
+  type GiftStatus,
+  type NormalizedGiftInput,
+  type NormalizedNewMemberInput,
+  type PickGiftResult,
+  type PickedGiftSummary,
+  type UndoPickResult,
+  type WishlistView,
 } from '../../domain/models';
 import type {
   AppServices,
@@ -30,8 +31,39 @@ interface StoredGift {
   name: string;
   note: string | null;
   storeUrl: string | null;
+  ownerShadowEdited: boolean;
+  ownerShadowName: string | null;
+  ownerShadowNote: string | null;
+  ownerShadowStoreUrl: string | null;
+  ownerShadowRemoved: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PreviewCanonicalGiftSnapshot {
+  readonly id: string;
+  readonly name: string;
+  readonly note: string | null;
+  readonly storeUrl: string | null;
+  readonly ownerShadowEdited: boolean;
+  readonly ownerShadowRemoved: boolean;
+  readonly isPicked: boolean;
+}
+
+function makeStoredGift(
+  fields: Pick<
+    StoredGift,
+    'id' | 'ownerMemberId' | 'name' | 'note' | 'storeUrl' | 'createdAt' | 'updatedAt'
+  >
+): StoredGift {
+  return {
+    ...fields,
+    ownerShadowEdited: false,
+    ownerShadowName: null,
+    ownerShadowNote: null,
+    ownerShadowStoreUrl: null,
+    ownerShadowRemoved: false,
+  };
 }
 
 interface StoredPick {
@@ -48,12 +80,38 @@ const PREVIEW_USER: AuthSessionUser = {
 };
 
 const previewRealtimeEmitters = new WeakMap<RealtimeGateway, (event: FamilySyncEvent) => void>();
+const previewCanonicalGetters = new WeakMap<
+  WishlistGateway,
+  (memberId: string) => readonly PreviewCanonicalGiftSnapshot[]
+>();
+const previewPickUndos = new WeakMap<
+  WishlistGateway,
+  (pickId: string) => Promise<UndoPickResult>
+>();
 
 export function emitPreviewRealtimeEvent(
   realtime: RealtimeGateway,
   event: FamilySyncEvent
 ): void {
   previewRealtimeEmitters.get(realtime)?.(event);
+}
+
+export function getPreviewCanonicalGifts(
+  wishlist: WishlistGateway,
+  memberId: string
+): readonly PreviewCanonicalGiftSnapshot[] {
+  return previewCanonicalGetters.get(wishlist)?.(memberId) ?? [];
+}
+
+export async function undoPreviewPickAsOtherMember(
+  wishlist: WishlistGateway,
+  pickId: string
+): Promise<UndoPickResult> {
+  const undoFn = previewPickUndos.get(wishlist);
+  if (!undoFn) {
+    throw new Error('undoPreviewPickAsOtherMember can only be used with preview services.');
+  }
+  return undoFn(pickId);
 }
 
 export function createPreviewServices(previewMode: string): AppServices {
@@ -95,7 +153,7 @@ export function createPreviewServices(previewMode: string): AppServices {
   ];
 
   const gifts: StoredGift[] = [
-    {
+    makeStoredGift({
       id: 'gift-ana-1',
       ownerMemberId: 'member-ana',
       name: 'Merino wool crewneck sweater',
@@ -103,8 +161,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: 'https://example.com/merino-sweater',
       createdAt: '2026-11-20T09:00:00Z',
       updatedAt: '2026-11-20T09:00:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-ana-2',
       ownerMemberId: 'member-ana',
       name: 'Pour-over glass coffee carafe',
@@ -112,8 +170,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: null,
       createdAt: '2026-11-21T10:30:00Z',
       updatedAt: '2026-11-21T10:30:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-ana-3',
       ownerMemberId: 'member-ana',
       name: 'Linen recipe journal',
@@ -121,8 +179,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: 'https://example.com/recipe-journal',
       createdAt: '2026-11-22T14:00:00Z',
       updatedAt: '2026-11-22T14:00:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-mom-1',
       ownerMemberId: 'member-mom',
       name: 'Cashmere reading wrap',
@@ -130,8 +188,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: 'https://example.com/cashmere-wrap',
       createdAt: '2026-11-19T08:00:00Z',
       updatedAt: '2026-11-19T08:00:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-mom-2',
       ownerMemberId: 'member-mom',
       name: 'Ceramic herb planter trio',
@@ -139,8 +197,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: null,
       createdAt: '2026-11-20T12:15:00Z',
       updatedAt: '2026-11-20T12:15:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-mom-3',
       ownerMemberId: 'member-mom',
       name: 'Handcrafted wooden recipe box',
@@ -148,8 +206,26 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: 'https://example.com/recipe-box',
       createdAt: '2026-11-21T16:40:00Z',
       updatedAt: '2026-11-21T16:40:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
+      id: 'gift-mom-4',
+      ownerMemberId: 'member-mom',
+      name: 'Brass indoor watering can',
+      note: 'Long spout for herbs',
+      storeUrl: null,
+      createdAt: '2026-11-22T08:10:00Z',
+      updatedAt: '2026-11-22T08:10:00Z',
+    }),
+    makeStoredGift({
+      id: 'gift-mom-5',
+      ownerMemberId: 'member-mom',
+      name: 'Earl Grey reserve tea tin',
+      note: 'Loose leaf bergamot blend',
+      storeUrl: 'https://example.com/tea-tin',
+      createdAt: '2026-11-22T15:30:00Z',
+      updatedAt: '2026-11-22T15:30:00Z',
+    }),
+    makeStoredGift({
       id: 'gift-dad-1',
       ownerMemberId: 'member-dad',
       name: 'Stainless travel thermos',
@@ -157,8 +233,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: 'https://example.com/thermos',
       createdAt: '2026-11-20T11:00:00Z',
       updatedAt: '2026-11-20T11:00:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-dad-2',
       ownerMemberId: 'member-dad',
       name: 'Leather-bound chess pocket set',
@@ -166,8 +242,8 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: null,
       createdAt: '2026-11-22T09:45:00Z',
       updatedAt: '2026-11-22T09:45:00Z',
-    },
-    {
+    }),
+    makeStoredGift({
       id: 'gift-marco-1',
       ownerMemberId: 'member-marco',
       name: 'Whole-bean espresso sampler',
@@ -175,7 +251,7 @@ export function createPreviewServices(previewMode: string): AppServices {
       storeUrl: null,
       createdAt: '2026-11-23T08:20:00Z',
       updatedAt: '2026-11-23T08:20:00Z',
-    },
+    }),
   ];
 
   const picks: StoredPick[] = [
@@ -231,8 +307,28 @@ export function createPreviewServices(previewMode: string): AppServices {
     },
   };
 
-  function toGiftItem(g: StoredGift, isOwn: boolean, viewerPickedGiftId: string | null): GiftItem {
+  function toGiftItem(
+    g: StoredGift,
+    isOwn: boolean,
+    viewerPickCountForRecipient: number,
+    maxPicksPerRecipient: number
+  ): GiftItem {
     const pick = picks.find((p) => p.giftId === g.id) ?? null;
+    if (isOwn) {
+      return {
+        id: g.id,
+        name: g.ownerShadowEdited ? (g.ownerShadowName ?? g.name) : g.name,
+        note: g.ownerShadowEdited ? g.ownerShadowNote : g.note,
+        storeUrl: g.ownerShadowEdited ? g.ownerShadowStoreUrl : g.storeUrl,
+        createdAt: g.createdAt,
+        updatedAt: g.updatedAt,
+        status: 'available',
+        canPick: false,
+        canEdit: true,
+        pickId: null,
+      };
+    }
+
     let status: GiftStatus = 'available';
     if (pick) {
       status = pick.giverMemberId === viewerId ? 'picked_by_you' : 'already_picked';
@@ -245,31 +341,72 @@ export function createPreviewServices(previewMode: string): AppServices {
       createdAt: g.createdAt,
       updatedAt: g.updatedAt,
       status,
-      canPick: !isOwn && pick === null && viewerPickedGiftId === null,
-      canEdit: isOwn && pick === null,
+      canPick: pick === null && viewerPickCountForRecipient < maxPicksPerRecipient,
+      canEdit: false,
       pickId: pick && pick.giverMemberId === viewerId ? pick.id : null,
+    };
+  }
+
+  function reconcileUndoPick(pickId: string, expectedGiverId?: string): UndoPickResult {
+    const idx = picks.findIndex((p) => p.id === pickId);
+    if (idx === -1) {
+      return { outcome: 'already_undone', pickId };
+    }
+    const removed = picks[idx]!;
+    if (expectedGiverId && removed.giverMemberId !== expectedGiverId) {
+      throw new AppError('ACCESS_DENIED', 'You can only undo your own gift pick.');
+    }
+    picks.splice(idx, 1);
+
+    const giftIdx = gifts.findIndex((g) => g.id === removed.giftId);
+    if (giftIdx !== -1) {
+      const targetGift = gifts[giftIdx]!;
+      if (targetGift.ownerShadowRemoved) {
+        gifts.splice(giftIdx, 1);
+      } else if (targetGift.ownerShadowEdited) {
+        targetGift.name = targetGift.ownerShadowName ?? targetGift.name;
+        targetGift.note = targetGift.ownerShadowNote;
+        targetGift.storeUrl = targetGift.ownerShadowStoreUrl;
+        targetGift.ownerShadowEdited = false;
+        targetGift.ownerShadowName = null;
+        targetGift.ownerShadowNote = null;
+        targetGift.ownerShadowStoreUrl = null;
+        targetGift.ownerShadowRemoved = false;
+        targetGift.updatedAt = new Date().toISOString();
+      }
+    }
+
+    emitSync({ scope: 'wishlist', memberId: removed.recipientMemberId });
+    return {
+      outcome: 'undone',
+      pickId: removed.id,
+      giftId: removed.giftId,
+      recipientMemberId: removed.recipientMemberId,
     };
   }
 
   const wishlist: WishlistGateway = {
     async getFamily(): Promise<FamilyOverview> {
       const viewer = membersList.find((m) => m.id === viewerId)!;
-      const viewerGifts = gifts.filter((g) => g.ownerMemberId === viewerId);
+      const viewerGifts = gifts.filter(
+        (g) => g.ownerMemberId === viewerId && !g.ownerShadowRemoved
+      );
       const viewerPickCount = picks.filter((p) => p.giverMemberId === viewerId).length;
       const relatives = membersList
         .filter((m) => m.id !== viewerId)
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
         .map((m) => {
           const count = gifts.filter((g) => g.ownerMemberId === m.id).length;
-          const pickedByViewer = picks.some(
+          const relativePickCount = picks.filter(
             (p) => p.giverMemberId === viewerId && p.recipientMemberId === m.id
-          );
+          ).length;
           return {
             memberId: m.id,
             displayName: m.displayName,
             giftCount: count,
             hasWishlist: count > 0,
-            pickedByViewer,
+            pickedByViewer: relativePickCount > 0,
+            viewerPickCount: relativePickCount,
           };
         });
 
@@ -293,22 +430,26 @@ export function createPreviewServices(previewMode: string): AppServices {
         throw new AppError('NOT_FOUND', 'Relative was not found.');
       }
       const isOwn = member.id === viewerId;
-      const viewerPick = isOwn
-        ? null
-        : picks.find((p) => p.giverMemberId === viewerId && p.recipientMemberId === member.id) ??
-          null;
-      const viewerPickedGiftId = viewerPick?.giftId ?? null;
+      const viewerPicks = isOwn
+        ? []
+        : picks
+            .filter((p) => p.giverMemberId === viewerId && p.recipientMemberId === member.id)
+            .sort((a, b) => a.pickedAt.localeCompare(b.pickedAt) || a.id.localeCompare(b.id));
+      const viewerPickCount = viewerPicks.length;
+      const viewerPickedGiftId = viewerPicks[0]?.giftId ?? null;
 
       const rows = gifts
-        .filter((g) => g.ownerMemberId === member.id)
+        .filter((g) => g.ownerMemberId === member.id && (!isOwn || !g.ownerShadowRemoved))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-        .map((g) => toGiftItem(g, isOwn, viewerPickedGiftId));
+        .map((g) => toGiftItem(g, isOwn, viewerPickCount, MAX_PICKS_PER_RECIPIENT));
 
       return {
         memberId: member.id,
         displayName: member.displayName,
         isOwnWishlist: isOwn,
         viewerPickedGiftId,
+        viewerPickCount,
+        maxPicksPerRecipient: MAX_PICKS_PER_RECIPIENT,
         gifts: rows,
       };
     },
@@ -342,7 +483,7 @@ export function createPreviewServices(previewMode: string): AppServices {
 
     async addGift(input: NormalizedGiftInput): Promise<GiftItem> {
       const now = new Date().toISOString();
-      const created: StoredGift = {
+      const created = makeStoredGift({
         id: `gift-ana-${nextSeq++}`,
         ownerMemberId: viewerId,
         name: input.name,
@@ -350,42 +491,57 @@ export function createPreviewServices(previewMode: string): AppServices {
         storeUrl: input.storeUrl,
         createdAt: now,
         updatedAt: now,
-      };
+      });
       gifts.push(created);
       emitSync({ scope: 'wishlist', memberId: viewerId });
-      return toGiftItem(created, true, null);
+      return toGiftItem(created, true, 0, MAX_PICKS_PER_RECIPIENT);
     },
 
     async updateGift(giftId: string, input: NormalizedGiftInput): Promise<GiftItem> {
       const existing = gifts.find((g) => g.id === giftId);
-      if (!existing || existing.ownerMemberId !== viewerId) {
+      if (!existing || existing.ownerMemberId !== viewerId || existing.ownerShadowRemoved) {
         throw new AppError('NOT_FOUND', 'Gift was not found.');
       }
-      if (picks.some((p) => p.giftId === giftId)) {
-        throw new AppError(
-          'GIFT_LOCKED',
-          'Someone already picked this gift, so it cannot be edited.'
-        );
+      const isPicked = picks.some((p) => p.giftId === giftId);
+      if (isPicked) {
+        existing.ownerShadowEdited = true;
+        existing.ownerShadowName = input.name;
+        existing.ownerShadowNote = input.note;
+        existing.ownerShadowStoreUrl = input.storeUrl;
+        existing.ownerShadowRemoved = false;
+        existing.updatedAt = new Date().toISOString();
+      } else {
+        existing.name = input.name;
+        existing.note = input.note;
+        existing.storeUrl = input.storeUrl;
+        existing.ownerShadowEdited = false;
+        existing.ownerShadowName = null;
+        existing.ownerShadowNote = null;
+        existing.ownerShadowStoreUrl = null;
+        existing.ownerShadowRemoved = false;
+        existing.updatedAt = new Date().toISOString();
+        emitSync({ scope: 'wishlist', memberId: viewerId });
       }
-      existing.name = input.name;
-      existing.note = input.note;
-      existing.storeUrl = input.storeUrl;
-      existing.updatedAt = new Date().toISOString();
-      emitSync({ scope: 'wishlist', memberId: viewerId });
-      return toGiftItem(existing, true, null);
+      return toGiftItem(existing, true, 0, MAX_PICKS_PER_RECIPIENT);
     },
 
     async removeGift(giftId: string): Promise<void> {
       const idx = gifts.findIndex((g) => g.id === giftId);
-      if (idx === -1) throw new AppError('NOT_FOUND', 'Gift was not found.');
-      if (picks.some((p) => p.giftId === giftId)) {
-        throw new AppError(
-          'GIFT_LOCKED',
-          'Someone already picked this gift, so it cannot be removed.'
-        );
+      const existing = idx === -1 ? undefined : gifts[idx];
+      if (!existing || existing.ownerMemberId !== viewerId || existing.ownerShadowRemoved) {
+        throw new AppError('NOT_FOUND', 'Gift was not found.');
       }
-      gifts.splice(idx, 1);
-      emitSync({ scope: 'wishlist', memberId: viewerId });
+      if (picks.some((p) => p.giftId === giftId)) {
+        existing.ownerShadowRemoved = true;
+        existing.ownerShadowEdited = false;
+        existing.ownerShadowName = null;
+        existing.ownerShadowNote = null;
+        existing.ownerShadowStoreUrl = null;
+        existing.updatedAt = new Date().toISOString();
+      } else {
+        gifts.splice(idx, 1);
+        emitSync({ scope: 'wishlist', memberId: viewerId });
+      }
     },
 
     async pickGift(giftId: string): Promise<PickGiftResult> {
@@ -411,16 +567,21 @@ export function createPreviewServices(previewMode: string): AppServices {
           recipientMemberId: target.ownerMemberId,
         };
       }
-      const existingForRecipient = picks.find(
-        (p) => p.giverMemberId === viewerId && p.recipientMemberId === target.ownerMemberId
-      );
-      if (existingForRecipient) {
+      if (target.ownerShadowRemoved) {
+        throw new AppError('NOT_FOUND', 'Gift was not found.');
+      }
+      const existingForRecipient = picks
+        .filter((p) => p.giverMemberId === viewerId && p.recipientMemberId === target.ownerMemberId)
+        .sort((a, b) => a.pickedAt.localeCompare(b.pickedAt) || a.id.localeCompare(b.id));
+      if (existingForRecipient.length >= MAX_PICKS_PER_RECIPIENT) {
+        const firstPick = existingForRecipient[0]!;
         return {
           outcome: 'recipient_limit',
           giftId,
           recipientMemberId: target.ownerMemberId,
-          existingPickId: existingForRecipient.id,
-          existingGiftId: existingForRecipient.giftId,
+          existingPickId: firstPick.id,
+          existingGiftId: firstPick.giftId,
+          maxPicksPerRecipient: MAX_PICKS_PER_RECIPIENT,
         };
       }
       const newPick: StoredPick = {
@@ -442,21 +603,25 @@ export function createPreviewServices(previewMode: string): AppServices {
     },
 
     async undoPick(pickId: string): Promise<UndoPickResult> {
-      const idx = picks.findIndex((p) => p.id === pickId);
-      if (idx === -1) {
-        return { outcome: 'already_undone', pickId };
-      }
-      const removed = picks[idx]!;
-      picks.splice(idx, 1);
-      emitSync({ scope: 'wishlist', memberId: removed.recipientMemberId });
-      return {
-        outcome: 'undone',
-        pickId: removed.id,
-        giftId: removed.giftId,
-        recipientMemberId: removed.recipientMemberId,
-      };
+      return reconcileUndoPick(pickId, viewerId);
     },
   };
+
+  previewCanonicalGetters.set(wishlist, (memberId) =>
+    gifts
+      .filter((g) => g.ownerMemberId === memberId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        note: g.note,
+        storeUrl: g.storeUrl,
+        ownerShadowEdited: g.ownerShadowEdited,
+        ownerShadowRemoved: g.ownerShadowRemoved,
+        isPicked: picks.some((p) => p.giftId === g.id),
+      }))
+  );
+  previewPickUndos.set(wishlist, async (pickId) => reconcileUndoPick(pickId));
 
   const members: MemberManagementGateway = {
     async listMembers(): Promise<readonly FamilyMemberAccount[]> {

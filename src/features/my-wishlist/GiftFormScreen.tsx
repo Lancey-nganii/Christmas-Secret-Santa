@@ -77,7 +77,7 @@ export function GiftFormScreen({
             </h2>
             <p className="section-lead">
               {isEditing
-                ? 'Update the details below while this gift is still available.'
+                ? 'Update the details below on your wishlist.'
                 : 'Share what you would love to receive, plus any helpful size or color notes.'}
             </p>
           </div>

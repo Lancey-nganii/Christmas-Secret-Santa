@@ -1,4 +1,4 @@
-import { ExternalLink, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useServices } from '../../application/ServiceContext';
 import { AppError } from '../../domain/errors';
@@ -6,7 +6,6 @@ import type { GiftItem, WishlistView } from '../../domain/models';
 import { Button } from '../../ui/components/Button';
 import { NoticeBanner } from '../../ui/components/NoticeBanner';
 import { SkeletonList } from '../../ui/components/SkeletonList';
-import { StatusBadge } from '../../ui/components/StatusBadge';
 
 interface MyWishlistScreenProps {
   wishlist: WishlistView | null;
@@ -74,8 +73,8 @@ export function MyWishlistScreen({
           </Button>
         </div>
         <p className="section-lead">
-          Add ideas for your family. Once someone claims a gift, it locks so their surprise stays
-          protected.
+          Add, edit, or remove gift ideas anytime so your family knows what you&rsquo;d love for
+          Christmas.
         </p>
       </div>
 
@@ -125,28 +124,13 @@ export function MyWishlistScreen({
       {wishlist && wishlist.gifts.length > 0 ? (
         <ul className="card-list">
           {wishlist.gifts.map((gift) => {
-            const isPicked = gift.status !== 'available' || !gift.canEdit;
             const isConfirming = confirmRemoveId === gift.id;
             const isBusy = busyGiftId === gift.id;
 
             return (
-              <li
-                key={gift.id}
-                className={`gift-card ${isPicked ? 'gift-card--taken' : ''}`.trim()}
-              >
+              <li key={gift.id} className="gift-card">
                 <div className="gift-card-top">
-                  <h3 className={`gift-title ${isPicked ? 'gift-title--taken' : ''}`.trim()}>
-                    {gift.name}
-                  </h3>
-
-                  {isPicked ? (
-                    <StatusBadge
-                      tone="cranberry"
-                      icon={<Lock size={14} strokeWidth={2} aria-hidden="true" />}
-                    >
-                      Already picked
-                    </StatusBadge>
-                  ) : null}
+                  <h3 className="gift-title">{gift.name}</h3>
                 </div>
 
                 {gift.note ? <p className="gift-note">{gift.note}</p> : null}
@@ -162,11 +146,7 @@ export function MyWishlistScreen({
                   </button>
                 ) : null}
 
-                {isPicked ? (
-                  <p className="sync-meta">
-                    Locked while a family member has this gift picked.
-                  </p>
-                ) : isConfirming ? (
+                {isConfirming ? (
                   <div className="inline-confirm-box">
                     <span className="inline-confirm-text">
                       Remove &ldquo;{gift.name}&rdquo; from your list?

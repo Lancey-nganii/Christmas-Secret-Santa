@@ -14,9 +14,13 @@ A shared, invite-only family Christmas wishlist app built with **React**, **Type
 
 ## Supabase Setup Checklist
 
-1. **Migrations deployed on `xjaucojgcuogzsjxtbds`:**
+1. **Migrations & database setup on `xjaucojgcuogzsjxtbds`:**
    - [`supabase/migrations/20261127000100_family_wishlist_init.sql`](supabase/migrations/20261127000100_family_wishlist_init.sql)
    - [`supabase/migrations/20261127000200_username_auth_and_organizer.sql`](supabase/migrations/20261127000200_username_auth_and_organizer.sql)
+   - [`supabase/migrations/20261127000300_family_realtime_broadcast.sql`](supabase/migrations/20261127000300_family_realtime_broadcast.sql)
+   - [`supabase/migrations/20261127000400_get_my_picks_rpc.sql`](supabase/migrations/20261127000400_get_my_picks_rpc.sql)
+   - [`supabase/migrations/20261127000500_keep_alive_heartbeat.sql`](supabase/migrations/20261127000500_keep_alive_heartbeat.sql)
+   - [`supabase/migrations/20261129000100_hidden_pick_bluff_and_three_picks.sql`](supabase/migrations/20261129000100_hidden_pick_bluff_and_three_picks.sql) (if applying incrementally in the Supabase SQL Editor, run [`supabase/apply-bluff-and-three-picks.sql`](supabase/apply-bluff-and-three-picks.sql) to finish dropping the old 1-pick constraint and installing `remove_gift`/`undo_pick`).
 
 2. **Supabase Auth Settings for Persistent Username + Password Login:**
    - **Authentication -> Sign In / Providers -> Email**: Keep Email enabled and **Allow new users to sign up** disabled so public self-registration stays closed.

@@ -124,12 +124,14 @@ export function FamilyScreen({
                       </StatusBadge>
                     )}
 
-                    {relative.pickedByViewer ? (
+                    {relative.pickedByViewer || relative.viewerPickCount > 0 ? (
                       <StatusBadge
                         tone="pine"
                         icon={<Check size={14} strokeWidth={2} aria-hidden="true" />}
                       >
-                        You picked a gift
+                        {relative.viewerPickCount > 1
+                          ? `You picked ${relative.viewerPickCount} gifts`
+                          : 'You picked a gift'}
                       </StatusBadge>
                     ) : null}
                   </div>

@@ -3,7 +3,7 @@ import { ServiceProvider, useServices } from '../application/ServiceContext';
 import { useAuthSession } from '../application/useAuthSession';
 import { useFamilyRealtime } from '../application/useFamilyRealtime';
 import { useSynchronizedResource } from '../application/useSynchronizedResource';
-import type { GiftItem, PickedGiftSummary } from '../domain/models';
+import { MAX_PICKS_PER_RECIPIENT, type GiftItem, type PickedGiftSummary } from '../domain/models';
 import type { AppServices } from '../domain/ports';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { FamilyScreen } from '../features/family/FamilyScreen';
@@ -168,33 +168,52 @@ function AuthenticatedWorkspace({ onSignOut }: AuthenticatedWorkspaceProps) {
       familyData?.relatives.find((r) => r.memberId === recipientId)?.displayName ??
       'Relative';
 
+    const alreadyRecordedPick = Boolean(
+      myPicksQuery.data?.some((p) => p.pickId === pickId || p.giftId === gift.id) ||
+        relativeWishlistQuery.data?.gifts.some(
+          (item) =>
+            item.id === gift.id && item.status === 'picked_by_you' && item.pickId === pickId
+        )
+    );
+
     relativeWishlistQuery.mutateData((prev) => {
       if (!prev || prev.memberId !== recipientId) return prev;
+      const maxPicks = prev.maxPicksPerRecipient || MAX_PICKS_PER_RECIPIENT;
+      const nextGifts = prev.gifts.map((item) =>
+        item.id === gift.id
+          ? { ...item, status: 'picked_by_you' as const, canPick: false, pickId }
+          : item
+      );
+      const pickedCount = nextGifts.filter((item) => item.status === 'picked_by_you').length;
       return {
         ...prev,
-        viewerPickedGiftId: gift.id,
-        gifts: prev.gifts.map((item) =>
-          item.id === gift.id
-            ? { ...item, status: 'picked_by_you', canPick: false, pickId }
-            : { ...item, canPick: false }
+        viewerPickedGiftId: prev.viewerPickedGiftId ?? gift.id,
+        viewerPickCount: pickedCount,
+        gifts: nextGifts.map((item) =>
+          item.status === 'available'
+            ? { ...item, canPick: !prev.isOwnWishlist && pickedCount < maxPicks }
+            : item
         ),
       };
     });
 
     familyQuery.mutateData((prev) => {
       if (!prev) return prev;
-      const alreadyMarked = prev.relatives.some(
-        (r) => r.memberId === recipientId && r.pickedByViewer
-      );
       return {
         ...prev,
         viewer: {
           ...prev.viewer,
-          pickCount: alreadyMarked ? prev.viewer.pickCount : prev.viewer.pickCount + 1,
+          pickCount: alreadyRecordedPick ? prev.viewer.pickCount : prev.viewer.pickCount + 1,
         },
-        relatives: prev.relatives.map((r) =>
-          r.memberId === recipientId ? { ...r, pickedByViewer: true } : r
-        ),
+        relatives: prev.relatives.map((r) => {
+          if (r.memberId !== recipientId) return r;
+          const nextCount = alreadyRecordedPick ? r.viewerPickCount : r.viewerPickCount + 1;
+          return {
+            ...r,
+            pickedByViewer: nextCount > 0,
+            viewerPickCount: nextCount,
+          };
+        }),
       };
     });
 
@@ -210,54 +229,72 @@ function AuthenticatedWorkspace({ onSignOut }: AuthenticatedWorkspaceProps) {
         giftNote: gift.note,
         storeUrl: gift.storeUrl,
       };
-      const filtered = prev.filter(
-        (p) => p.pickId !== pickId && p.recipientMemberId !== recipientId
-      );
-      return [...filtered, nextItem].sort((a, b) =>
-        a.recipientDisplayName.localeCompare(b.recipientDisplayName)
+      const filtered = prev.filter((p) => p.pickId !== pickId && p.giftId !== gift.id);
+      return [...filtered, nextItem].sort(
+        (a, b) =>
+          a.recipientDisplayName.localeCompare(b.recipientDisplayName) ||
+          a.pickedAt.localeCompare(b.pickedAt) ||
+          a.pickId.localeCompare(b.pickId)
       );
     });
   };
 
   const reconcileGiftUndone = (recipientId: string, giftId: string, pickId?: string) => {
+    const canVerifyKnown =
+      Boolean(myPicksQuery.data) || relativeWishlistQuery.data?.memberId === recipientId;
+    const isKnownPick = Boolean(
+      myPicksQuery.data?.some((p) => (pickId ? p.pickId === pickId : p.giftId === giftId)) ||
+        (relativeWishlistQuery.data?.memberId === recipientId &&
+          relativeWishlistQuery.data.gifts.some(
+            (item) => item.id === giftId && item.status === 'picked_by_you'
+          ))
+    );
+
     relativeWishlistQuery.mutateData((prev) => {
       if (!prev || prev.memberId !== recipientId) return prev;
+      const maxPicks = prev.maxPicksPerRecipient || MAX_PICKS_PER_RECIPIENT;
+      const cleared = prev.gifts.map((item) =>
+        item.id === giftId
+          ? { ...item, status: 'available' as const, canPick: false, pickId: null }
+          : item
+      );
+      const pickedCount = cleared.filter((item) => item.status === 'picked_by_you').length;
       return {
         ...prev,
-        viewerPickedGiftId: null,
-        gifts: prev.gifts.map((item) =>
-          item.id === giftId
-            ? { ...item, status: 'available', canPick: !prev.isOwnWishlist, pickId: null }
-            : { ...item, canPick: !prev.isOwnWishlist && item.status === 'available' }
+        viewerPickedGiftId: cleared.find((item) => item.status === 'picked_by_you')?.id ?? null,
+        viewerPickCount: pickedCount,
+        gifts: cleared.map((item) =>
+          item.status === 'available'
+            ? { ...item, canPick: !prev.isOwnWishlist && pickedCount < maxPicks }
+            : item
         ),
       };
     });
 
     familyQuery.mutateData((prev) => {
       if (!prev) return prev;
-      const wasMarked = prev.relatives.some(
-        (r) => r.memberId === recipientId && r.pickedByViewer
-      );
+      if (canVerifyKnown && !isKnownPick) return prev;
       return {
         ...prev,
         viewer: {
           ...prev.viewer,
-          pickCount: wasMarked ? Math.max(0, prev.viewer.pickCount - 1) : prev.viewer.pickCount,
+          pickCount: Math.max(0, prev.viewer.pickCount - 1),
         },
-        relatives: prev.relatives.map((r) =>
-          r.memberId === recipientId ? { ...r, pickedByViewer: false } : r
-        ),
+        relatives: prev.relatives.map((r) => {
+          if (r.memberId !== recipientId) return r;
+          const nextCount = Math.max(0, r.viewerPickCount - 1);
+          return {
+            ...r,
+            pickedByViewer: nextCount > 0,
+            viewerPickCount: nextCount,
+          };
+        }),
       };
     });
 
     myPicksQuery.mutateData((prev) => {
       if (!prev) return prev;
-      return prev.filter(
-        (p) =>
-          (pickId ? p.pickId !== pickId : true) &&
-          p.giftId !== giftId &&
-          p.recipientMemberId !== recipientId
-      );
+      return prev.filter((p) => (pickId ? p.pickId !== pickId : true) && p.giftId !== giftId);
     });
   };
 

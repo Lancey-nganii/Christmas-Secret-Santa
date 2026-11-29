@@ -2,7 +2,7 @@ import { ArrowLeft, Check, ExternalLink, Gift, RefreshCw, Undo2 } from 'lucide-r
 import { useState } from 'react';
 import { useServices } from '../../application/ServiceContext';
 import { AppError, isNetworkError } from '../../domain/errors';
-import type { GiftItem, WishlistView } from '../../domain/models';
+import { MAX_PICKS_PER_RECIPIENT, type GiftItem, type WishlistView } from '../../domain/models';
 import { Button } from '../../ui/components/Button';
 import { NoticeBanner } from '../../ui/components/NoticeBanner';
 import { SkeletonList } from '../../ui/components/SkeletonList';
@@ -57,9 +57,13 @@ export function RelativeWishlistScreen({
         });
         await onRefresh();
       } else if (result.outcome === 'recipient_limit') {
+        const limit =
+          result.maxPicksPerRecipient ??
+          wishlist?.maxPicksPerRecipient ??
+          MAX_PICKS_PER_RECIPIENT;
         setFeedback({
           tone: 'info',
-          message: `You already picked a gift for ${wishlist?.displayName ?? 'this relative'}. Undo that pick first if you want to switch.`,
+          message: `You already picked ${limit} gifts for ${wishlist?.displayName ?? 'this relative'}. Undo one of those picks first if you want to switch.`,
         });
         await onRefresh();
       }
@@ -126,7 +130,11 @@ export function RelativeWishlistScreen({
     }
   }
 
-  const hasPickedForRelative = Boolean(wishlist?.viewerPickedGiftId);
+  const maxPicks = wishlist?.maxPicksPerRecipient ?? MAX_PICKS_PER_RECIPIENT;
+  const viewerPickCount =
+    wishlist?.viewerPickCount ?? (wishlist?.viewerPickedGiftId ? 1 : 0);
+  const hasReachedPickLimit = viewerPickCount >= maxPicks;
+  const remainingPicks = Math.max(0, maxPicks - viewerPickCount);
   let assignedPrimaryCta = false;
 
   return (
@@ -136,7 +144,7 @@ export function RelativeWishlistScreen({
           variant="secondary"
           compact
           onClick={onBackToFamily}
-          data-primary-action={!wishlist || hasPickedForRelative || wishlist.gifts.every((g) => !g.canPick) ? true : undefined}
+          data-primary-action={!wishlist || hasReachedPickLimit || wishlist.gifts.every((g) => !g.canPick) ? true : undefined}
         >
           <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
           <span>Back to Family</span>
@@ -159,8 +167,8 @@ export function RelativeWishlistScreen({
             {wishlist.displayName}&rsquo;s Wishlist
           </h2>
           <p className="section-lead">
-            You can pick one gift for {wishlist.displayName}. Your name stays hidden from everyone
-            else.
+            You can pick up to {maxPicks} gifts for {wishlist.displayName}. Your name stays hidden
+            from everyone else.
           </p>
         </div>
       ) : (
@@ -173,10 +181,14 @@ export function RelativeWishlistScreen({
 
       {feedback ? <NoticeBanner tone={feedback.tone} message={feedback.message} /> : null}
 
-      {hasPickedForRelative && wishlist ? (
+      {viewerPickCount > 0 && wishlist ? (
         <NoticeBanner
           tone="info"
-          message={`You already picked a gift for ${wishlist.displayName}. Undo your current pick below if you want to choose a different gift.`}
+          message={
+            hasReachedPickLimit
+              ? `You already picked ${maxPicks} gifts for ${wishlist.displayName}. Undo a pick below if you want to choose a different gift.`
+              : `You’ve picked ${viewerPickCount} of ${maxPicks} gifts for ${wishlist.displayName}. You can pick ${remainingPicks} more ${remainingPicks === 1 ? 'gift' : 'gifts'}.`
+          }
         />
       ) : null}
 
