@@ -68,7 +68,9 @@ npm run build
 
 ## Android APK Setup & Phone Installation
 
-Capacitor (`com.macorol.christmaswishlist`) bundles the same `dist/` web build into an Android app using native adapters in:
+Capacitor (`com.macorol.christmaswishlist`) points `server.url` at the live Vercel deployment (`https://secret-santa-gules-seven.vercel.app`) with an offline fallback screen ([`public/offline.html`](public/offline.html) via `server.errorPath`). Any web updates pushed to `main` and deployed on Vercel appear automatically in already-installed phone APKs without rebuilding or reinstalling; rebuilding the APK is only needed for native Android configuration or plugin changes.
+
+Native adapters live in:
 - [`capacitor.config.json`](capacitor.config.json)
 - [`src/infrastructure/platform/lifecycle.ts`](src/infrastructure/platform/lifecycle.ts) (`@capacitor/app` `appStateChange`)
 - [`src/infrastructure/platform/externalLinks.ts`](src/infrastructure/platform/externalLinks.ts) (`@capacitor/browser`)

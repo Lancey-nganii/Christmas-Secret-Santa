@@ -4,7 +4,9 @@
   "webDir": "dist",
   "backgroundColor": "#FFF8F0",
   "server": {
-    "androidScheme": "https"
+    "url": "https://secret-santa-gules-seven.vercel.app",
+    "androidScheme": "https",
+    "errorPath": "offline.html"
   },
   "android": {
     "backgroundColor": "#FFF8F0"
