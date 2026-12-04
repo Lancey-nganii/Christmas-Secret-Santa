@@ -6,6 +6,7 @@ import {
   type NormalizedGiftInput,
   type PickGiftResult,
   type PickedGiftSummary,
+  type SetPickBoughtResult,
   type UndoPickResult,
   type WishlistView,
 } from '../../domain/models';
@@ -61,6 +62,7 @@ interface RawWishlistPayload {
 interface RawPickedGiftRow {
   pick_id: string;
   picked_at: string;
+  bought_at?: string | null;
   recipient_member_id: string;
   recipient_display_name: string;
   gift_id: string;
@@ -148,6 +150,7 @@ export class SupabaseWishlistGateway implements WishlistGateway {
     return (payload.picks ?? []).map((row) => ({
       pickId: row.pick_id,
       pickedAt: row.picked_at,
+      boughtAt: row.bought_at ?? null,
       recipientMemberId: row.recipient_member_id,
       recipientDisplayName: row.recipient_display_name,
       giftId: row.gift_id,
@@ -155,6 +158,24 @@ export class SupabaseWishlistGateway implements WishlistGateway {
       giftNote: row.gift_note,
       storeUrl: row.store_url,
     }));
+  }
+
+  async setPickBought(pickId: string, bought: boolean): Promise<SetPickBoughtResult> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('set_pick_bought', {
+      pick_id: pickId,
+      bought,
+    });
+    if (error) throw mapRpcError(error);
+
+    const payload = data as {
+      pick_id: string;
+      bought_at: string | null;
+    };
+    return {
+      pickId: payload.pick_id,
+      boughtAt: payload.bought_at ?? null,
+    };
   }
 
   async addGift(input: NormalizedGiftInput): Promise<GiftItem> {

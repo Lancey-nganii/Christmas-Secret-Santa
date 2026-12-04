@@ -13,6 +13,7 @@ import { MyWishlistScreen } from '../features/my-wishlist/MyWishlistScreen';
 import { GiftsPickedScreen } from '../features/picks/GiftsPickedScreen';
 import { RelativeWishlistScreen } from '../features/relative-wishlist/RelativeWishlistScreen';
 import { AppShell, type MainTab } from '../features/shell/AppShell';
+import { ChristmasStartupOverlay } from '../features/shell/ChristmasStartupOverlay';
 import { Button } from '../ui/components/Button';
 import { NoticeBanner } from '../ui/components/NoticeBanner';
 import { SkeletonList } from '../ui/components/SkeletonList';
@@ -222,6 +223,7 @@ function AuthenticatedWorkspace({ onSignOut }: AuthenticatedWorkspaceProps) {
       const nextItem: PickedGiftSummary = {
         pickId,
         pickedAt: new Date().toISOString(),
+        boughtAt: null,
         recipientMemberId: recipientId,
         recipientDisplayName: recipientName,
         giftId: gift.id,
@@ -236,6 +238,13 @@ function AuthenticatedWorkspace({ onSignOut }: AuthenticatedWorkspaceProps) {
           a.pickedAt.localeCompare(b.pickedAt) ||
           a.pickId.localeCompare(b.pickId)
       );
+    });
+  };
+
+  const reconcilePickBought = (pickId: string, boughtAt: string | null) => {
+    myPicksQuery.mutateData((prev) => {
+      if (!prev) return prev;
+      return prev.map((p) => (p.pickId === pickId ? { ...p, boughtAt } : p));
     });
   };
 
@@ -384,6 +393,7 @@ function AuthenticatedWorkspace({ onSignOut }: AuthenticatedWorkspaceProps) {
           }}
           onBrowseFamily={() => navigate({ screen: 'family' })}
           onOpenRelative={(memberId) => navigate({ screen: 'relative', memberId })}
+          onPickBoughtChanged={reconcilePickBought}
           onPickUndone={(pick) => {
             reconcileGiftUndone(pick.recipientMemberId, pick.giftId, pick.pickId);
           }}
@@ -555,9 +565,14 @@ interface AppProps {
 }
 
 export function App({ services }: AppProps) {
+  const forceSplash =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('splash') === '1';
+
   return (
     <AppErrorBoundary>
       <ServiceProvider value={services}>
+        <ChristmasStartupOverlay enabled={!services.isPreviewMode} forceShow={forceSplash} />
         <AppRoot />
       </ServiceProvider>
     </AppErrorBoundary>

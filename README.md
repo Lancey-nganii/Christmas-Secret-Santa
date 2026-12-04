@@ -21,6 +21,7 @@ A shared, invite-only family Christmas wishlist app built with **React**, **Type
    - [`supabase/migrations/20261127000400_get_my_picks_rpc.sql`](supabase/migrations/20261127000400_get_my_picks_rpc.sql)
    - [`supabase/migrations/20261127000500_keep_alive_heartbeat.sql`](supabase/migrations/20261127000500_keep_alive_heartbeat.sql)
    - [`supabase/migrations/20261129000100_hidden_pick_bluff_and_three_picks.sql`](supabase/migrations/20261129000100_hidden_pick_bluff_and_three_picks.sql) (if applying incrementally in the Supabase SQL Editor, run [`supabase/apply-bluff-and-three-picks.sql`](supabase/apply-bluff-and-three-picks.sql) to finish dropping the old 1-pick constraint and installing `remove_gift`/`undo_pick`).
+   - [`supabase/migrations/20261204000100_pick_bought_tracking.sql`](supabase/migrations/20261204000100_pick_bought_tracking.sql) (`bought_at` column and `set_pick_bought` RPC).
 
 2. **Supabase Auth Settings for Persistent Username + Password Login:**
    - **Authentication -> Sign In / Providers -> Email**: Keep Email enabled and **Allow new users to sign up** disabled so public self-registration stays closed.
@@ -49,6 +50,7 @@ While developing without a live signed-in family session, `import.meta.env.DEV` 
 - `http://localhost:5185/?preview=my-wishlist`
 - `http://localhost:5185/?preview=add-gift`
 - `http://localhost:5185/?preview=relative`
+- `http://localhost:5185/?preview=family&splash=1` (previews the Christmas startup animation)
 
 ### Tests & Production Build
 

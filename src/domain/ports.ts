@@ -7,6 +7,7 @@ import type {
   NormalizedNewMemberInput,
   PickGiftResult,
   PickedGiftSummary,
+  SetPickBoughtResult,
   UndoPickResult,
   WishlistView,
 } from './models';
@@ -28,6 +29,7 @@ export interface WishlistGateway {
   getFamily(): Promise<FamilyOverview>;
   getWishlist(memberId: string): Promise<WishlistView>;
   getMyPicks(): Promise<readonly PickedGiftSummary[]>;
+  setPickBought(pickId: string, bought: boolean): Promise<SetPickBoughtResult>;
   addGift(input: NormalizedGiftInput): Promise<GiftItem>;
   updateGift(giftId: string, input: NormalizedGiftInput): Promise<GiftItem>;
   removeGift(giftId: string): Promise<void>;

@@ -17,12 +17,18 @@ export interface ViewerProfile {
 export interface PickedGiftSummary {
   readonly pickId: string;
   readonly pickedAt: string;
+  readonly boughtAt: string | null;
   readonly recipientMemberId: string;
   readonly recipientDisplayName: string;
   readonly giftId: string;
   readonly giftName: string;
   readonly giftNote: string | null;
   readonly storeUrl: string | null;
+}
+
+export interface SetPickBoughtResult {
+  readonly pickId: string;
+  readonly boughtAt: string | null;
 }
 
 export interface FamilySyncEvent {

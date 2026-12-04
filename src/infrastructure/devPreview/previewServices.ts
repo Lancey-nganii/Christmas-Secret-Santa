@@ -10,6 +10,7 @@ import {
   type NormalizedNewMemberInput,
   type PickGiftResult,
   type PickedGiftSummary,
+  type SetPickBoughtResult,
   type UndoPickResult,
   type WishlistView,
 } from '../../domain/models';
@@ -72,6 +73,7 @@ interface StoredPick {
   giverMemberId: string;
   recipientMemberId: string;
   pickedAt: string;
+  boughtAt: string | null;
 }
 
 const PREVIEW_USER: AuthSessionUser = {
@@ -261,6 +263,7 @@ export function createPreviewServices(previewMode: string): AppServices {
       giverMemberId: 'member-mom',
       recipientMemberId: 'member-ana',
       pickedAt: '2026-11-24T09:00:00Z',
+      boughtAt: null,
     },
     {
       id: 'pick-mom-marco',
@@ -268,6 +271,7 @@ export function createPreviewServices(previewMode: string): AppServices {
       giverMemberId: 'member-marco',
       recipientMemberId: 'member-mom',
       pickedAt: '2026-11-24T10:00:00Z',
+      boughtAt: null,
     },
     {
       id: 'pick-dad-ana',
@@ -275,6 +279,7 @@ export function createPreviewServices(previewMode: string): AppServices {
       giverMemberId: 'member-ana',
       recipientMemberId: 'member-dad',
       pickedAt: '2026-11-24T11:00:00Z',
+      boughtAt: null,
     },
   ];
 
@@ -464,6 +469,7 @@ export function createPreviewServices(previewMode: string): AppServices {
           return {
             pickId: pick.id,
             pickedAt: pick.pickedAt,
+            boughtAt: pick.boughtAt,
             recipientMemberId: recipient.id,
             recipientDisplayName: recipient.displayName,
             giftId: gift.id,
@@ -479,6 +485,21 @@ export function createPreviewServices(previewMode: string): AppServices {
             a.pickedAt.localeCompare(b.pickedAt) ||
             a.pickId.localeCompare(b.pickId)
         );
+    },
+
+    async setPickBought(pickId: string, bought: boolean): Promise<SetPickBoughtResult> {
+      const existing = picks.find((p) => p.id === pickId);
+      if (!existing) {
+        throw new AppError('NOT_FOUND', 'That gift pick was not found.');
+      }
+      if (existing.giverMemberId !== viewerId) {
+        throw new AppError('ACCESS_DENIED', 'You can only update your own gift picks.');
+      }
+      existing.boughtAt = bought ? (existing.boughtAt ?? new Date().toISOString()) : null;
+      return {
+        pickId: existing.id,
+        boughtAt: existing.boughtAt,
+      };
     },
 
     async addGift(input: NormalizedGiftInput): Promise<GiftItem> {
@@ -590,6 +611,7 @@ export function createPreviewServices(previewMode: string): AppServices {
         giverMemberId: viewerId,
         recipientMemberId: target.ownerMemberId,
         pickedAt: new Date().toISOString(),
+        boughtAt: null,
       };
       picks.push(newPick);
       emitSync({ scope: 'wishlist', memberId: target.ownerMemberId });

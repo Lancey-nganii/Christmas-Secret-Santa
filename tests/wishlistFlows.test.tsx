@@ -292,29 +292,66 @@ describe('Family Christmas Wishlist UI flows', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows Gifts Picked across relatives, links to the relative list, and supports Undo', async () => {
+  it('tracks Mark as bought / Bought status, left-to-buy counts, filters, View list, and Undo in Gifts Picked', async () => {
     const user = userEvent.setup();
     const services = createPreviewServices('family');
     render(<App services={services} />);
 
-    await user.click(await screen.findByRole('button', { name: /gifts picked/i }));
+    // Pick a second gift (for Mom) so Gifts Picked has multiple items to filter
+    await user.click(await screen.findByRole('button', { name: /mom/i }));
+    await user.click((await screen.findAllByRole('button', { name: /i’ll buy this/i }))[0]!);
+    await user.click(screen.getByRole('button', { name: /gifts picked/i }));
 
     expect(await screen.findByRole('heading', { name: /^gifts picked$/i })).toBeInTheDocument();
     expect(await screen.findByText('Stainless travel thermos')).toBeInTheDocument();
-    expect(screen.getByText('For Dad')).toBeInTheDocument();
+    expect(screen.getByText('Ceramic herb planter trio')).toBeInTheDocument();
+    expect(screen.getByText('2 gifts left to buy')).toBeInTheDocument();
+    expect(screen.getByText('0 of 2 bought')).toBeInTheDocument();
 
-    // Open relative wishlist directly from Gifts Picked
-    await user.click(screen.getByRole('button', { name: /view list/i }));
+    // Mark Dad's gift as bought
+    await user.click(
+      screen.getByRole('button', { name: /mark stainless travel thermos for dad as bought/i })
+    );
+    expect(await screen.findByText('1 gift left to buy')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 bought')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: /mark stainless travel thermos for dad as not bought yet/i,
+      })
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Filter To buy vs Bought
+    await user.click(screen.getByRole('button', { name: /to buy \(1\)/i }));
+    expect(screen.getByText('Ceramic herb planter trio')).toBeInTheDocument();
+    expect(screen.queryByText('Stainless travel thermos')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^bought \(1\)$/i }));
+    expect(screen.getByText('Stainless travel thermos')).toBeInTheDocument();
+    expect(screen.queryByText('Ceramic herb planter trio')).not.toBeInTheDocument();
+
+    // Toggle Bought back to To buy and check empty-bought filter recovery
+    await user.click(
+      screen.getByRole('button', {
+        name: /mark stainless travel thermos for dad as not bought yet/i,
+      })
+    );
+    expect(await screen.findByText('No gifts marked bought yet')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /show all picks/i }));
+    expect(await screen.findByText('2 gifts left to buy')).toBeInTheDocument();
+
+    // Open relative wishlist directly from Gifts Picked, then Undo one item
+    await user.click(screen.getAllByRole('button', { name: /view list/i })[0]!);
     expect(await screen.findByRole('heading', { name: /dad’s wishlist/i })).toBeInTheDocument();
 
-    // Return to Gifts Picked and Undo
     await user.click(screen.getByRole('button', { name: /gifts picked/i }));
     await user.click(
       await screen.findByRole('button', { name: /undo pick for dad: stainless travel thermos/i })
     );
 
-    expect(await screen.findByText('No gifts picked yet')).toBeInTheDocument();
-    expect(screen.queryByText('Stainless travel thermos')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Stainless travel thermos')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('1 gift left to buy')).toBeInTheDocument();
   });
 
   it('refreshes the active wishlist immediately when a realtime broadcast arrives', async () => {
